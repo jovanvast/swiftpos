@@ -1,0 +1,15 @@
+{
+  "name": "Swift POS",
+  "short_name": "Swift POS",
+  "description": "Sales, stock, and reports for any business",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1117",
+  "theme_color": "#924dff",
+  "icons": [
+    { "src": "/img/pwa-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/img/pwa-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+desktop.ini
+.folder-icon.ico
+server/data/
+server/server.log
+test-results/
+playwright-report/
+img/*.apk

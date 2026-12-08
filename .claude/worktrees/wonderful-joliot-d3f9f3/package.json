@@ -1,0 +1,133 @@
+{
+  "name": "swift-pos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Swift POS — spare parts sales, stock, and reports",
+  "author": "Swift POS",
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux",
+    "release:win": "powershell -ExecutionPolicy Bypass -File build.ps1 -Platform win",
+    "release:mac": "powershell -ExecutionPolicy Bypass -File build.ps1 -Platform mac",
+    "release:linux": "powershell -ExecutionPolicy Bypass -File build.ps1 -Platform linux",
+    "release:all": "powershell -ExecutionPolicy Bypass -File build.ps1 -Platform all",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "lint": "eslint js/ tests/ main.cjs preload.js server/",
+    "server": "node server/index.js",
+    "server:dev": "node --watch server/index.js"
+  },
+  "build": {
+    "appId": "com.swiftpos.app",
+    "productName": "Swift POS",
+    "copyright": "Copyright © 2026 Swift POS. All rights reserved.",
+    "files": [
+      "main.cjs",
+      "preload.js",
+      "index.html",
+      "css/**",
+      "js/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "icon": "build/icon",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installer-sidebar.png",
+      "uninstallerSidebar": "build/installer-sidebar.png",
+      "include": "installer/custom.nsh",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Swift POS",
+      "artifactName": "${productName}-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName} ${version}.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.business"
+    },
+    "dmg": {
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Office"
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.63.0",
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3",
+    "eslint": "^10.9.0",
+    "globals": "^17.11.0",
+    "sharp": "^0.35.4",
+    "vitest": "^4.1.11"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.0.3",
+    "express": "^5.2.1",
+    "ws": "^8.21.3"
+  }
+}

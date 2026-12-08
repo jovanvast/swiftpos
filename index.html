@@ -1,0 +1,1756 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- H7: defense-in-depth CSP — matches the header injected in main.cjs, and
+       keeps the policy active even if onHeadersReceived misses file:// loads.
+       connect-src allows http(s)/ws(s) since the renderer is now a client of
+       an admin-configured Swift POS server address, not a fixed origin. -->
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src http: https: ws: wss:;" />
+  <title>Swift POS</title>
+  <link rel="stylesheet" href="css/pos.css" />
+
+  <!-- Lets a phone browser "Add to Home Screen" and launch straight into the
+       app (no address bar). Only affects the browser-served path (server/
+       index.js) — Electron loads this same file via file://, where browsers
+       ignore manifest/apple-* tags entirely, so this is a no-op there. -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Swift POS" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+</head>
+<body>
+
+<!-- ── SVG sprite (inline so <use> works without a server) ── -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="ic-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+    <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>
+  </symbol>
+  <symbol id="ic-return" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+  </symbol>
+  <symbol id="ic-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>
+  </symbol>
+  <symbol id="ic-stockin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+  </symbol>
+  <symbol id="ic-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+  </symbol>
+  <symbol id="ic-expense" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="12" y1="1" x2="12" y2="23"/>
+    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+  </symbol>
+  <symbol id="ic-reports" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>
+  </symbol>
+  <symbol id="ic-supplier" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1" y="3" width="15" height="13" rx="1"/>
+    <path d="M16 8h4l3 3v5h-7V8z"/>
+    <circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>
+  </symbol>
+  <symbol id="ic-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+    <circle cx="12" cy="7" r="4"/>
+  </symbol>
+  <symbol id="ic-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  </symbol>
+  <symbol id="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="5"/>
+    <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
+    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+    <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
+    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+  </symbol>
+  <symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+  </symbol>
+  <symbol id="ic-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+  </symbol>
+  <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="3 6 5 6 21 6"/>
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+    <path d="M10 11v6"/><path d="M14 11v6"/>
+    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+  </symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+  </symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="20 6 9 17 4 12"/>
+  </symbol>
+  <symbol id="ic-export" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+  </symbol>
+  <symbol id="ic-import" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+  </symbol>
+  <symbol id="ic-adjust" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+    <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+    <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+    <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+    <line x1="17" y1="16" x2="23" y2="16"/>
+  </symbol>
+  <symbol id="ic-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/>
+    <line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/>
+  </symbol>
+  <symbol id="ic-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+    <path d="M4 22h16"/>
+    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+    <path d="M18 2H6v7a6 6 0 0 0 12 0V2z"/>
+  </symbol>
+  <symbol id="ic-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="6 9 12 15 18 9"/>
+  </symbol>
+  <symbol id="ic-printer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="6 9 6 2 18 2 18 9"/>
+    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+    <rect x="6" y="14" width="12" height="8"/>
+  </symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+  </symbol>
+  <symbol id="ic-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+    <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+  </symbol>
+  <symbol id="ic-unlock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+    <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+  </symbol>
+  <symbol id="ic-cash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="6" width="20" height="12" rx="2"/>
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M6 12h.01M18 12h.01"/>
+  </symbol>
+  <symbol id="ic-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="5" width="20" height="14" rx="2"/>
+    <path d="M2 10h20"/>
+  </symbol>
+  <symbol id="ic-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="6" y="2" width="12" height="20" rx="2"/>
+    <path d="M12 18h.01"/>
+  </symbol>
+  <symbol id="ic-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="20" height="16" rx="2"/>
+    <path d="M22 6 12 13 2 6"/>
+  </symbol>
+  <symbol id="ic-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+    <path d="M7 7h.01"/>
+  </symbol>
+  <symbol id="ic-tool" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+  </symbol>
+  <symbol id="ic-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/>
+    <path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/>
+    <path d="M3 16v4h4"/>
+    <path d="M21 8V4h-4"/>
+  </symbol>
+</svg>
+
+<!-- ── Connect to server (Swift POS client/server split) ── -->
+<div id="server-gate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="server-gate-title" hidden>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-lock-icon" aria-hidden="true">
+        <svg class="icon"><use href="#ic-lock"/></svg>
+      </div>
+      <h1 id="server-gate-title">Connect to Server</h1>
+      <p class="auth-subtitle">Enter the address of your shop's Swift POS server.</p>
+    </div>
+    <form id="server-gate-form" class="auth-form" autocomplete="off">
+      <div class="form-field">
+        <label for="server-gate-url">Server address</label>
+        <input id="server-gate-url" name="serverUrl" placeholder="http://192.168.1.10:4000" required value="http://localhost:4000" />
+      </div>
+      <p id="server-gate-error" class="auth-error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary auth-submit">
+        <svg class="icon"><use href="#ic-unlock"/></svg>
+        <span>Connect</span>
+      </button>
+    </form>
+    <p class="auth-hint muted">On the machine running the server, use http://localhost:4000. On a worker terminal, use the server machine's LAN IP address.</p>
+    <p class="auth-hint muted">Swift POS needs this server reachable at all times — leave the server machine powered on and keep it on the shop's network for every device that sells.</p>
+  </div>
+</div>
+
+<!-- ── Login / first-time setup gate ── -->
+<div id="auth-gate" class="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+  <img class="auth-watermark" src="img/horse-mark.png" alt="" aria-hidden="true" />
+  <div class="auth-card">
+    <div class="auth-brand">
+      <img id="auth-logo" class="auth-logo" src="" alt="Business logo" hidden />
+      <div class="auth-lock-icon" id="auth-lock-icon" aria-hidden="true">
+        <svg class="icon"><use href="#ic-lock"/></svg>
+      </div>
+      <p id="auth-business-name" class="auth-business-name" hidden></p>
+      <h1 id="auth-title">Swift POS</h1>
+      <p id="auth-subtitle" class="auth-subtitle">Sign in to access shop data</p>
+    </div>
+
+    <form id="auth-form" class="auth-form" action="/" method="post" autocomplete="off">
+      <div class="form-field">
+        <label for="auth-username">Username</label>
+        <input id="auth-username" name="username" maxlength="64" required autocomplete="username" />
+      </div>
+      <div class="form-field">
+        <label for="auth-password">Password</label>
+        <input id="auth-password" name="password" type="password" maxlength="128" required autocomplete="current-password" />
+      </div>
+      <div class="form-field" id="auth-confirm-wrap" hidden>
+        <label for="auth-confirm">Confirm password</label>
+        <input id="auth-confirm" name="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" />
+      </div>
+      <p id="auth-error" class="auth-error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary auth-submit" id="auth-submit">
+        <svg class="icon"><use href="#ic-unlock"/></svg>
+        <span id="auth-submit-label">Unlock</span>
+      </button>
+    </form>
+
+    <!-- H2: forced password change when the well-known default login is still active -->
+    <div id="force-change-wrap" hidden>
+      <p class="auth-error" role="alert">
+        This device is still using the default <strong>admin</strong> password.
+        Set a new password (minimum 8 characters) before continuing.
+      </p>
+      <form id="force-change-form" class="auth-form" autocomplete="off">
+        <div class="form-field">
+          <label for="fc-new">New password</label>
+          <input id="fc-new" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+        </div>
+        <div class="form-field">
+          <label for="fc-confirm">Confirm new password</label>
+          <input id="fc-confirm" type="password" minlength="8" maxlength="128" required autocomplete="new-password" />
+        </div>
+        <p id="fc-error" class="auth-error" role="alert" hidden></p>
+        <button type="submit" class="btn btn-primary auth-submit">
+          <svg class="icon"><use href="#ic-check"/></svg>
+          <span>Set password &amp; continue</span>
+        </button>
+      </form>
+    </div>
+    <p class="auth-hint muted" id="auth-hint">
+      Need help? Contact the developer:
+      <a href="tel:+256702069344">+256 702 069 344</a> ·
+      <a href="https://wa.me/256702069344">WhatsApp</a> ·
+      <a href="mailto:kasozijovan133@gmail.com">kasozijovan133@gmail.com</a> ·
+      <a href="mailto:jovanjovaich@gmail.com">jovanjovaich@gmail.com</a>
+    </p>
+  </div>
+</div>
+
+<!-- ── Onboarding wizard (first-run setup) ── -->
+<div id="onboarding-wizard" class="onboarding-wizard" hidden>
+  <div class="ob-card">
+    <div class="ob-progress"><div class="ob-progress-fill"></div></div>
+    <div class="ob-dots">
+      <span class="ob-dot current"></span><span class="ob-dot"></span><span class="ob-dot"></span><span class="ob-dot"></span><span class="ob-dot"></span>
+    </div>
+
+    <!-- Step 1: Welcome -->
+    <div class="ob-step active" data-step="1">
+      <div class="ob-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+      </div>
+      <h2>Welcome to <strong>Swift POS</strong></h2>
+      <p class="ob-subtitle">Your offline point-of-sale, for any business.<br>Let's get you set up in a few quick steps.</p>
+      <button class="btn btn-primary ob-wide" data-ob="next">Get Started</button>
+    </div>
+
+    <!-- Step 2: Business Info -->
+    <div class="ob-step" data-step="2">
+      <h2>Business Information</h2>
+      <div class="ob-field">
+        <label for="ob-shop-name">Shop Name *</label>
+        <input id="ob-shop-name" maxlength="100" placeholder="e.g. Your Business Name" />
+        <p class="ob-error" hidden></p>
+      </div>
+      <div class="ob-field">
+        <label for="ob-slogan">Tagline</label>
+        <input id="ob-slogan" maxlength="120" placeholder="e.g. Sales &amp; stock, made simple" />
+      </div>
+      <div class="ob-field">
+        <label for="ob-address">Receipt address</label>
+        <textarea id="ob-address" rows="2" maxlength="250" placeholder="123 Main St, City (shown on receipts)"></textarea>
+      </div>
+      <div class="ob-nav">
+        <button class="btn btn-secondary" data-ob="prev">Back</button>
+        <button class="btn btn-primary" data-ob="next">Next</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Currency & Tax -->
+    <div class="ob-step" data-step="3">
+      <h2>Currency &amp; Tax</h2>
+      <div class="ob-field">
+        <label for="ob-currency">Currency code *</label>
+        <input id="ob-currency" maxlength="3" placeholder="USD" value="USD" style="text-transform:uppercase;max-width:100px" />
+        <p class="ob-error" hidden></p>
+      </div>
+      <div class="ob-field">
+        <label for="ob-tax-rate">Tax rate (0 – 1)</label>
+        <input id="ob-tax-rate" type="number" min="0" max="1" step="0.01" value="0" placeholder="0.15 = 15%" />
+        <p class="ob-error" hidden></p>
+        <p class="ob-hint">Enter as a decimal: 0.15 = 15%, 0.1 = 10%, 0 = no tax</p>
+      </div>
+      <div class="ob-nav">
+        <button class="btn btn-secondary" data-ob="prev">Back</button>
+        <button class="btn btn-primary" data-ob="next">Next</button>
+      </div>
+    </div>
+
+    <!-- Step 4: Admin Account -->
+    <div class="ob-step" data-step="4">
+      <h2>Create Admin Account</h2>
+      <div class="ob-field">
+        <label for="ob-username">Username *</label>
+        <input id="ob-username" maxlength="64" placeholder="At least 3 characters" autocomplete="off" />
+        <p class="ob-error" hidden></p>
+      </div>
+      <div class="ob-field">
+        <label for="ob-password">Password *</label>
+        <input id="ob-password" type="password" maxlength="128" placeholder="At least 8 characters" autocomplete="new-password" />
+        <p class="ob-error" hidden></p>
+      </div>
+      <div class="ob-field">
+        <label for="ob-confirm">Confirm password *</label>
+        <input id="ob-confirm" type="password" maxlength="128" placeholder="Re-enter password" autocomplete="new-password" />
+        <p class="ob-error" hidden></p>
+      </div>
+      <div class="ob-nav">
+        <button class="btn btn-secondary" data-ob="prev">Back</button>
+        <button class="btn btn-primary" data-ob="next">Next</button>
+      </div>
+    </div>
+
+    <!-- Step 5: Complete -->
+    <div class="ob-step" data-step="5">
+      <div class="ob-done-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>
+      </div>
+      <h2>You're All Set!</h2>
+      <p class="ob-subtitle">Swift POS is ready to use.</p>
+      <label class="ob-checkbox">
+        <input type="checkbox" id="ob-demo" />
+        <span>Load 5 demo products to explore the interface</span>
+      </label>
+      <div class="ob-nav">
+        <button class="btn btn-secondary" data-ob="prev">Back</button>
+        <button class="btn btn-primary" data-ob="finish">Launch Swift POS</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="app-shell no-print" id="app-shell" hidden>
+
+  <button type="button" class="current-user-badge" id="current-user-badge"
+    title="Log out" aria-label="Signed in — click to log out">
+    <svg class="icon"><use href="#ic-user"/></svg>
+    <span id="current-user-name"></span>
+    <span class="badge" id="current-user-role"></span>
+    <svg class="icon current-user-logout-icon"><use href="#ic-lock"/></svg>
+  </button>
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-brand">
+      <div class="brand-row">
+        <div class="brand-identity">
+          <img id="sidebar-logo" class="sidebar-logo" src="" alt="Business logo" hidden />
+          <div>
+            <h1 id="shop-title">Swift POS</h1>
+            <p class="sidebar-tagline" id="shop-slogan">Sales &amp; stock</p>
+          </div>
+        </div>
+        <button class="theme-toggle" id="theme-toggle" title="Toggle light/dark mode" aria-label="Toggle theme">
+          <svg class="icon icon-sun"><use href="#ic-sun"/></svg>
+          <svg class="icon icon-moon"><use href="#ic-moon"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav" id="nav-tabs">
+      <span class="nav-group-label">Sales</span>
+      <button type="button" data-panel="pos" class="active">
+        <svg class="icon"><use href="#ic-cart"/></svg> Checkout
+      </button>
+      <button type="button" data-panel="returns">
+        <svg class="icon"><use href="#ic-return"/></svg> Returns
+      </button>
+
+      <span class="nav-group-label">Inventory</span>
+      <button type="button" data-panel="products">
+        <svg class="icon"><use href="#ic-box"/></svg> Products
+      </button>
+      <button type="button" data-panel="stockin">
+        <svg class="icon"><use href="#ic-stockin"/></svg> Stock In
+      </button>
+      <button type="button" data-panel="stock">
+        <svg class="icon"><use href="#ic-alert"/></svg> Stock Alerts
+      </button>
+
+      <span class="nav-group-label">Finance</span>
+      <button type="button" data-panel="customers">
+        <svg class="icon"><use href="#ic-user"/></svg> Customers
+      </button>
+      <button type="button" data-panel="expenses">
+        <svg class="icon"><use href="#ic-expense"/></svg> Expenses
+      </button>
+      <button type="button" data-panel="reports">
+        <svg class="icon"><use href="#ic-reports"/></svg> Reports
+      </button>
+
+      <span class="nav-group-label" id="nav-group-admin">Admin</span>
+      <button type="button" data-panel="suppliers">
+        <svg class="icon"><use href="#ic-supplier"/></svg> Suppliers
+      </button>
+      <button type="button" data-panel="settings">
+        <svg class="icon"><use href="#ic-settings"/></svg> Settings
+      </button>
+
+      <span class="nav-group-label dev-only" id="nav-group-developer" hidden>Developer</span>
+      <button type="button" class="dev-only" data-panel="developer" hidden>
+        <svg class="icon"><use href="#ic-tool"/></svg> Developer
+      </button>
+    </nav>
+
+    <div class="sidebar-status" aria-live="polite" role="status">
+      <div class="sidebar-status-row">
+        Today: <strong id="status-sales">0 sales</strong> ·
+        <strong id="status-revenue">—</strong>
+      </div>
+      <div class="sidebar-clock" aria-live="off">
+        <div class="sidebar-clock-time" id="sidebar-clock-time">--:--:--</div>
+        <div class="sidebar-clock-date" id="sidebar-clock-date">—</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <div class="app-main">
+    <main>
+
+
+      <!-- ══ CHECKOUT ══ -->
+      <section id="panel-pos" class="panel active" aria-label="Checkout">
+        <div class="pos-layout">
+
+          <!-- Left: product browser -->
+          <div class="pos-left">
+            <div class="card" style="display:flex;flex-direction:column;overflow:hidden;height:100%;margin:0">
+
+              <!-- Search -->
+              <div class="pos-search-wrap">
+                <div class="search-input-wrap">
+                  <svg class="icon search-icon"><use href="#ic-search"/></svg>
+                  <input type="search" id="pos-search"
+                    placeholder="Search name, SKU, barcode… (F2)"
+                    autocomplete="off" aria-label="Search products" />
+                </div>
+              </div>
+
+              <!-- Category tabs -->
+              <div class="cat-tabs" id="cat-tabs" role="tablist" aria-label="Filter by category"></div>
+
+              <div class="cash-drawer-panel" id="cash-drawer-panel">
+                <div class="cash-drawer-info">
+                  <span>Cash drawer</span>
+                  <strong id="cash-drawer-state">Checking…</strong>
+                  <small id="cash-drawer-detail">Checking register status</small>
+                </div>
+                <div class="cash-drawer-actions">
+                  <button type="button" class="btn btn-sm" id="btn-cash-shift">Open shift</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-cash-movement" hidden>Cash in/out</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btn-cash-close" hidden>Close shift</button>
+                </div>
+              </div>
+
+              <!-- Product grid -->
+              <div class="product-grid" id="pos-product-list" role="list" aria-label="Products"></div>
+            </div>
+          </div>
+
+          <!-- Right: cart -->
+          <div class="pos-right">
+            <div class="card" style="display:flex;flex-direction:column;overflow:hidden;height:100%;margin:0">
+
+              <!-- Cart header -->
+              <div class="cart-header">
+                <div style="display:flex;align-items:center;gap:0.5rem">
+                  <h3>Cart</h3>
+                  <span class="cart-count-badge" id="cart-count" aria-live="polite" aria-atomic="true" hidden>0</span>
+                </div>
+              </div>
+
+              <!-- Clear sits right above the cart contents it acts on, away from
+                   the fixed logout badge's corner (see .cart-lines-toolbar). -->
+              <div class="cart-lines-toolbar">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-cart"
+                  title="Clear cart (Esc)" aria-label="Clear cart">
+                  <svg class="icon"><use href="#ic-trash"/></svg> Clear
+                </button>
+              </div>
+
+              <!-- Cart lines -->
+              <div class="cart-lines" id="cart-lines" aria-live="polite" aria-label="Cart contents">
+                <div class="cart-empty-state">
+                  <svg width="40" height="40"><use href="#ic-cart"/></svg>
+                  <p>Cart is empty</p>
+                </div>
+              </div>
+
+              <!-- Cart footer -->
+              <div class="cart-footer">
+
+                <!-- Totals -->
+                <div class="totals" id="cart-totals"></div>
+
+                <!-- Discount (collapsed by default) -->
+                <button type="button" class="discount-toggle-btn" id="btn-toggle-discount"
+                  aria-expanded="false" aria-controls="discount-row">
+                  + Add discount
+                </button>
+                <div id="discount-row" hidden style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem;margin-top:0.25rem">
+                  <div class="form-field">
+                    <label for="cart-discount-type">Type</label>
+                    <select id="cart-discount-type">
+                      <option value="none">None</option>
+                      <option value="pct">% off</option>
+                      <option value="fixed">Fixed off</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cart-discount-value">Amount</label>
+                    <input type="number" id="cart-discount-value" min="0" step="0.01" value="0"
+                      aria-label="Discount amount" />
+                  </div>
+                </div>
+
+                <!-- Payment method -->
+                <div>
+                  <p style="font-size:0.72rem;font-weight:500;color:var(--muted);margin-bottom:0.4rem">
+                    Payment method
+                  </p>
+                  <div class="payment-btns" role="group" aria-label="Select payment method">
+                    <input type="hidden" id="payment-method" value="cash" />
+                    <button type="button" class="payment-btn active" data-method="cash" aria-pressed="true">
+                      <span class="pm-icon"><svg class="icon"><use href="#ic-cash"/></svg></span>
+                      <span class="pm-label">Cash</span>
+                    </button>
+                    <button type="button" class="payment-btn" data-method="card" aria-pressed="false">
+                      <span class="pm-icon"><svg class="icon"><use href="#ic-card"/></svg></span>
+                      <span class="pm-label">Card</span>
+                    </button>
+                    <button type="button" class="payment-btn" data-method="mtn_momo" aria-pressed="false">
+                      <span class="pm-icon"><svg class="icon"><use href="#ic-phone"/></svg></span>
+                      <span class="pm-label">MTN Mobile Money</span>
+                    </button>
+                    <button type="button" class="payment-btn" data-method="airtel_money" aria-pressed="false">
+                      <span class="pm-icon"><svg class="icon"><use href="#ic-phone"/></svg></span>
+                      <span class="pm-label">Airtel Money</span>
+                    </button>
+                    <button type="button" class="payment-btn" data-method="credit" aria-pressed="false">
+                      <span class="pm-icon"><svg class="icon"><use href="#ic-user"/></svg></span>
+                      <span class="pm-label">Credit</span>
+                    </button>
+                  </div>
+                  <div class="form-field mt-half" id="checkout-customer-field" hidden>
+                    <label for="checkout-customer">Customer *</label>
+                    <select id="checkout-customer" class="customer-select"></select>
+                  </div>
+                  <div class="cash-change-row" id="cash-change-row">
+                    <div class="form-field">
+                      <label for="cash-amount-received">Amount received</label>
+                      <input type="number" id="cash-amount-received" min="0" step="0.01"
+                        inputmode="decimal" placeholder="Exact amount or enter tendered cash" />
+                    </div>
+                    <div class="cash-change-result" aria-live="polite">
+                      <span>Change</span>
+                      <strong id="cash-change-amount">0.00</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Checkout -->
+                <button type="button" class="btn-checkout-main" id="btn-checkout"
+                  aria-label="Complete sale">
+                  <span class="checkout-label">
+                    <svg class="icon"><use href="#ic-check"/></svg>
+                    Complete sale
+                  </span>
+                  <span style="display:flex;align-items:center;gap:0.45rem">
+                    <span id="checkout-total" class="checkout-total"></span>
+                    <kbd class="checkout-kbd">F10</kbd>
+                  </span>
+                </button>
+
+                <p class="muted" style="font-size:0.68rem;text-align:center">
+                  <kbd>F2</kbd> search &nbsp;·&nbsp;
+                  <kbd>Enter</kbd> add top &nbsp;·&nbsp;
+                  <kbd>Esc</kbd> clear
+                </p>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ══ PRODUCTS ══ -->
+      <section id="panel-products" class="panel" aria-label="Products">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-box"/></svg></div>
+            <div><h2>Products</h2><p>Manage your product catalog</p></div>
+          </div>
+          <div class="page-actions" id="products-admin-actions">
+            <button type="button" class="btn" id="btn-export">
+              <svg class="icon"><use href="#ic-export"/></svg> Export backup
+            </button>
+            <label class="btn" style="cursor:pointer">
+              <svg class="icon"><use href="#ic-import"/></svg> Import backup
+              <input type="file" id="import-file" accept="application/json" hidden />
+            </label>
+            <label class="btn" style="cursor:pointer" title="Import products from a CSV file (columns: SKU, Name, Category, SellPrice, CostPrice, Qty, ReorderLevel, Barcode)">
+              <svg class="icon"><use href="#ic-import"/></svg> Import CSV
+              <input type="file" id="import-csv-file" accept=".csv,text/csv" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="card" id="product-form-card">
+          <div class="card-header" id="product-form-toggle">
+            <h3><svg class="icon"><use href="#ic-edit"/></svg> Add / edit product</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="product-form-body">
+            <form id="product-form">
+              <input type="hidden" id="product-edit-id" />
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="pf-sku">SKU *</label>
+                  <input id="pf-sku" required maxlength="64" placeholder="e.g. BRK-PAD-F" />
+                </div>
+                <div class="form-field span2">
+                  <label for="pf-name">Name *</label>
+                  <input id="pf-name" required maxlength="200" />
+                </div>
+                <div class="form-field">
+                  <label for="pf-category">Category</label>
+                  <select id="pf-category"></select>
+                </div>
+                <div class="form-field">
+                  <label for="pf-price">Sell price *</label>
+                  <input id="pf-price" type="number" min="0" step="0.01" required />
+                </div>
+                <div class="form-field">
+                  <label for="pf-cost">Cost price</label>
+                  <input id="pf-cost" type="number" min="0" step="0.01" value="0" />
+                </div>
+                <div class="form-field">
+                  <label for="pf-qty">Qty in stock *</label>
+                  <input id="pf-qty" type="number" min="0" step="1" required />
+                </div>
+                <div class="form-field">
+                  <label for="pf-reorder">Reorder level</label>
+                  <input id="pf-reorder" type="number" min="0" step="1" value="5" />
+                </div>
+              <div class="form-field">
+                <label for="pf-barcode">Barcode</label>
+                <input id="pf-barcode" maxlength="100" placeholder="Optional" />
+              </div>
+              <div class="form-field span2">
+                <label>Product photo</label>
+                <div class="product-image-field">
+                  <div class="product-image-preview" id="pf-image-preview">
+                    <span class="product-image-placeholder">No photo</span>
+                  </div>
+                  <div class="product-image-actions">
+                    <label class="btn btn-primary" for="pf-image-input" style="cursor:pointer">
+                      <svg class="icon"><use href="#ic-export"/></svg> Upload photo
+                    </label>
+                    <input id="pf-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+                    <button type="button" class="btn btn-ghost" id="pf-image-remove">Remove</button>
+                  </div>
+                  <p class="muted product-image-hint">Shown in checkout and catalog · PNG, JPG, or WebP · max 256 KB</p>
+                </div>
+              </div>
+              </div>
+              <div class="form-field" style="margin-top:0.75rem">
+                <label for="pf-suppliers">Suppliers <span class="muted">(Ctrl+click for multiple)</span></label>
+                <select id="pf-suppliers" multiple style="min-height:68px"></select>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary" id="pf-submit">
+                  <svg class="icon"><use href="#ic-check"/></svg> Save product
+                </button>
+                <button type="button" class="btn btn-ghost" id="pf-reset">Reset form</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3><svg class="icon"><use href="#ic-box"/></svg> Catalog</h3>
+          </div>
+          <div class="card-body card-body-pad">
+            <div class="table-toolbar">
+              <div class="search-input-wrap" style="max-width:300px">
+                <svg class="icon search-icon"><use href="#ic-search"/></svg>
+                <input type="search" id="catalog-search" placeholder="Filter by name, SKU, category…" />
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th class="col-photo">Photo</th>
+                  <th>SKU</th><th>Name</th><th>Category</th>
+                  <th class="num">Sell</th><th class="num">Cost</th><th class="num">Margin</th>
+                  <th class="num">Qty</th><th class="num">Reorder</th>
+                  <th class="col-actions"></th>
+                </tr></thead>
+                <tbody id="catalog-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ══ STOCK IN ══ -->
+      <section id="panel-stockin" class="panel" aria-label="Stock In">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-stockin"/></svg></div>
+            <div><h2>Stock In</h2><p>Record stock received from a supplier</p></div>
+          </div>
+        </div>
+
+        <div class="card" id="po-form-card">
+          <div class="card-header" id="po-form-toggle">
+            <h3><svg class="icon"><use href="#ic-plus"/></svg> New stock-in</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="po-form-body">
+            <form id="po-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="po-supplier">Supplier</label>
+                  <select id="po-supplier"><option value="">— none —</option></select>
+                </div>
+                <div class="form-field">
+                  <label for="po-date">Date *</label>
+                  <input id="po-date" type="date" required />
+                </div>
+                <div class="form-field">
+                  <label for="po-ref">Reference / PO #</label>
+                  <input id="po-ref" maxlength="80" placeholder="Optional" />
+                </div>
+              </div>
+              <div id="po-lines" style="margin-top:0.75rem"></div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="po-add-line">
+                  <svg class="icon"><use href="#ic-plus"/></svg> Add product line
+                </button>
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Receive stock
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-receipt"/></svg> Recent stock-ins</h3></div>
+            <div class="card-body card-body-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr>
+                    <th>Date</th><th>Ref</th><th>Supplier</th>
+                    <th class="num">Lines</th><th class="num">Total cost</th>
+                  </tr></thead>
+                  <tbody id="po-history-body"></tbody>
+              </table>
+            </div>
+            <div class="pagination" id="po-history-pagination"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ STOCK ALERTS ══ -->
+      <section id="panel-stock" class="panel" aria-label="Stock Alerts">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-alert"/></svg></div>
+            <div><h2>Stock Alerts</h2><p>Items at or below reorder level</p></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body card-body-pad">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th class="col-photo">Photo</th>
+                  <th>SKU</th><th>Name</th>
+                  <th class="num">Qty</th><th class="num">Reorder</th>
+                  <th>Status</th><th class="col-actions"></th>
+                </tr></thead>
+                <tbody id="stock-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="adj-card" hidden>
+          <div class="card-header">
+            <h3><svg class="icon"><use href="#ic-adjust"/></svg> Stock adjustment</h3>
+          </div>
+          <div class="card-body">
+            <form id="adj-form">
+              <input type="hidden" id="adj-product-id" />
+              <p id="adj-product-name" class="muted" style="margin-bottom:0.75rem"></p>
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="adj-delta">Qty change (+ or −) *</label>
+                  <input id="adj-delta" type="number" step="1" required />
+                </div>
+                <div class="form-field">
+                  <label for="adj-reason">Reason</label>
+                  <select id="adj-reason">
+                    <option value="count_correction">Count correction</option>
+                    <option value="damage">Damage / write-off</option>
+                    <option value="theft">Theft / shrinkage</option>
+                    <option value="return_to_supplier">Return to supplier</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="adj-note">Note</label>
+                  <input id="adj-note" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Apply adjustment
+                </button>
+                <button type="button" class="btn btn-ghost" id="adj-cancel">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" id="adj-history-card-toggle">
+            <h3><svg class="icon"><use href="#ic-adjust"/></svg> Adjustment history</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body card-body-pad collapsed" id="adj-history-card-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th>When</th><th>Product</th>
+                  <th class="num">Before</th><th class="num">Change</th><th class="num">After</th>
+                  <th>Reason / Note</th>
+                </tr></thead>
+                <tbody id="adj-history-body"></tbody>
+              </table>
+            </div>
+            <div class="pagination" id="adj-history-pagination"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" id="reorder-report-toggle">
+            <h3><svg class="icon"><use href="#ic-supplier"/></svg> Reorder report — by supplier</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body card-body-pad collapsed" id="reorder-report-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th>SKU</th><th>Name</th>
+                  <th class="num">On hand</th><th class="num">Reorder at</th><th class="num">Suggest order</th>
+                </tr></thead>
+                <tbody id="reorder-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ RETURNS ══ -->
+      <section id="panel-returns" class="panel" aria-label="Returns">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-return"/></svg></div>
+            <div>
+              <h2>Returns &amp; Refunds</h2>
+              <p>Search a sale, select lines to return, and restock automatically</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search -->
+        <div class="card">
+          <div class="card-body" style="padding-bottom:0.75rem">
+            <div style="display:flex;gap:0.5rem;align-items:center;max-width:560px;flex-wrap:wrap">
+              <div class="search-input-wrap" style="flex:1;min-width:220px">
+                <svg class="icon search-icon"><use href="#ic-search"/></svg>
+                <input id="ret-search"
+                  placeholder="Type invoice number (INV-00001) or date (2026-05-28)…"
+                  autocomplete="off" aria-label="Search sales for return" />
+              </div>
+              <button type="button" class="btn btn-primary" id="ret-find" aria-label="Find sales">
+                <svg class="icon"><use href="#ic-search"/></svg> Find
+              </button>
+            </div>
+            <p class="muted" style="margin-top:0.5rem;font-size:0.78rem">
+              Results appear as you type. Select lines and hit Process return.
+            </p>
+          </div>
+        </div>
+
+        <!-- Search results (populated by JS) -->
+        <div id="ret-results"></div>
+
+        <!-- Recent returns -->
+        <div class="card">
+          <div class="card-header" id="recent-returns-toggle">
+            <h3><svg class="icon"><use href="#ic-return"/></svg> Recent returns</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body card-body-pad collapsed" id="recent-returns-body">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th>Return #</th>
+                  <th>Original sale</th>
+                  <th>Date &amp; time</th>
+                  <th class="num">Refund</th>
+                  <th>Reason</th>
+                  <th>Items</th>
+                </tr></thead>
+                <tbody id="recent-returns-tbody"></tbody>
+              </table>
+            </div>
+            <div class="pagination" id="recent-returns-pagination"></div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ══ CUSTOMERS ══ -->
+      <section id="panel-customers" class="panel" aria-label="Customers">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-user"/></svg></div>
+            <div><h2>Customers</h2><p>Customer accounts and credit sales</p></div>
+          </div>
+        </div>
+
+        <div class="card" id="customer-form-card">
+          <div class="card-header" id="customer-form-toggle">
+            <h3><svg class="icon"><use href="#ic-plus"/></svg> Add customer</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="customer-form-body">
+            <form id="customer-form">
+              <input type="hidden" id="customer-edit-id" value="" />
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="cf-name">Name *</label>
+                  <input id="cf-name" required maxlength="120" />
+                </div>
+                <div class="form-field">
+                  <label for="cf-phone">Phone</label>
+                  <input id="cf-phone" maxlength="40" />
+                </div>
+                <div class="form-field">
+                  <label for="cf-credit-limit">Credit limit</label>
+                  <input id="cf-credit-limit" type="number" min="0" step="0.01" value="0" />
+                </div>
+              </div>
+              <div class="form-field mt-half">
+                <label for="cf-address">Address</label>
+                <input id="cf-address" maxlength="200" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Save customer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body card-body-pad">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Name</th><th>Phone</th><th class="num">Credit limit</th><th class="num">Paid</th><th class="num">Balance owed</th><th class="col-actions"></th></tr></thead>
+                <tbody id="customers-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ SUPPLIERS ══ -->
+      <section id="panel-suppliers" class="panel" aria-label="Suppliers">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-supplier"/></svg></div>
+            <div><h2>Suppliers</h2><p>Manage your supplier directory</p></div>
+          </div>
+        </div>
+
+        <div class="card" id="supplier-form-card">
+          <div class="card-header" id="supplier-form-toggle">
+            <h3><svg class="icon"><use href="#ic-plus"/></svg> Add supplier</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="supplier-form-body">
+            <form id="supplier-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="sf-name">Name *</label>
+                  <input id="sf-name" required maxlength="120" />
+                </div>
+                <div class="form-field">
+                  <label for="sf-phone">Phone</label>
+                  <input id="sf-phone" maxlength="40" />
+                </div>
+              </div>
+              <div class="form-field mt-half">
+                <label for="sf-notes">Notes</label>
+                <textarea id="sf-notes" maxlength="500"></textarea>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Save supplier
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body card-body-pad">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Name</th><th>Phone</th><th>Notes</th><th class="col-actions"></th></tr></thead>
+                <tbody id="suppliers-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ EXPENSES ══ -->
+      <section id="panel-expenses" class="panel" aria-label="Expenses">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-expense"/></svg></div>
+            <div><h2>Expenses</h2><p>Track daily operating costs</p></div>
+          </div>
+        </div>
+
+        <div class="card" id="expense-form-card">
+          <div class="card-header" id="expense-form-toggle">
+            <h3><svg class="icon"><use href="#ic-plus"/></svg> Record expense</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="expense-form-body">
+            <form id="expense-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="ef-date">Date *</label>
+                  <input id="ef-date" type="date" required />
+                </div>
+                <div class="form-field">
+                  <label for="ef-amount">Amount *</label>
+                  <input id="ef-amount" type="number" min="0" step="0.01" required />
+                </div>
+                <div class="form-field">
+                  <label for="ef-cat">Category</label>
+                  <select id="ef-cat"></select>
+                  <button type="button" class="btn-add-cat-inline" id="btn-ef-add-cat">
+                    + Add new category
+                  </button>
+                  <div id="ef-add-cat-row" hidden style="display:flex;gap:0.4rem;margin-top:0.35rem">
+                    <input id="ef-cat-new-inline" maxlength="80" placeholder="e.g. Insurance, Fuel…" style="flex:1" />
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-ef-cat-confirm">Add</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-ef-cat-cancel">✕</button>
+                  </div>
+                </div>
+                <div class="form-field span2">
+                  <label for="ef-desc">Description</label>
+                  <input id="ef-desc" maxlength="200" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Save expense
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body card-body-pad">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr>
+                  <th>Date</th><th>Category</th><th>Description</th>
+                  <th class="num">Amount</th><th class="col-actions"></th>
+                </tr></thead>
+                <tbody id="expenses-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ REPORTS ══ -->
+      <section id="panel-reports" class="panel" aria-label="Reports">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-reports"/></svg></div>
+            <div><h2>Reports</h2><p>Sales performance &amp; profitability</p></div>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="btn btn-ghost" id="btn-export-csv">
+              <svg class="icon"><use href="#ic-export"/></svg> Export CSV
+            </button>
+            <div id="rep-presets" class="btn-group">
+              <button type="button" class="btn btn-ghost btn-sm" data-range="today">Today</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-range="week">This week</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-range="month">This month</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-range="lastmonth">Last month</button>
+            </div>
+            <div class="form-field">
+              <label for="rep-from">From</label>
+              <input id="rep-from" type="date" style="width:150px" />
+            </div>
+            <div class="form-field">
+              <label for="rep-to">To</label>
+              <input id="rep-to" type="date" style="width:150px" />
+            </div>
+            <button type="button" class="btn btn-primary" id="rep-apply" style="align-self:flex-end">Apply</button>
+            <button type="button" class="btn btn-ghost" id="rep-clear" style="align-self:flex-end">Clear</button>
+          </div>
+        </div>
+
+        <div class="stats-row" id="rep-stats"></div>
+
+        <div class="charts-grid" id="rep-charts">
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-reports"/></svg> Revenue trend</h3>
+            </div>
+            <div class="card-body chart-body">
+              <div id="chart-revenue" class="chart-host" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-reports"/></svg> Profit mix</h3>
+            </div>
+            <div class="card-body chart-body">
+              <div id="chart-profit" class="chart-host" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-trophy"/></svg> Top products</h3>
+            </div>
+            <div class="card-body chart-body">
+              <div id="chart-top" class="chart-host" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-receipt"/></svg> Payment methods</h3>
+            </div>
+            <div class="card-body chart-body">
+              <div id="chart-payments" class="chart-host" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-receipt"/></svg> Recent sales</h3>
+            </div>
+            <div class="card-body card-body-pad">
+              <div class="table-wrap" style="max-height:340px;overflow-y:auto">
+                <table class="data-table">
+                  <thead><tr><th>Invoice</th><th>When</th><th>Cashier</th><th class="num">Total</th><th>Payment</th><th class="col-actions"></th></tr></thead>
+                  <tbody id="rep-sales-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-trophy"/></svg> Top products</h3>
+            </div>
+            <div class="card-body card-body-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr>
+                    <th>Product</th><th class="num">Qty</th>
+                    <th class="num">Revenue</th><th class="num">COGS</th><th class="num">Margin</th>
+                  </tr></thead>
+                  <tbody id="rep-top-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3><svg class="icon"><use href="#ic-user"/></svg> Sales by cashier</h3>
+            </div>
+            <div class="card-body card-body-pad">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Cashier</th><th class="num">Sales</th><th class="num">Revenue</th></tr></thead>
+                  <tbody id="rep-cashier-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ SETTINGS ══ -->
+      <section id="panel-settings" class="panel" aria-label="Settings">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-settings"/></svg></div>
+            <div><h2>Settings</h2><p>Shop configuration &amp; preferences</p></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-settings"/></svg> Shop &amp; tax</h3></div>
+          <div class="card-body">
+            <form id="settings-form">
+              <div class="form-grid">
+                <div class="form-field span2">
+                  <label for="st-name">Shop name</label>
+                  <input id="st-name" maxlength="120" />
+                </div>
+                <div class="form-field span2">
+                  <label for="st-slogan">Slogan</label>
+                  <input id="st-slogan" maxlength="120" placeholder="Shown under the shop name" />
+                </div>
+                <div class="form-field">
+                  <label for="st-currency">Currency code</label>
+                  <input id="st-currency" maxlength="3" style="text-transform:uppercase" placeholder="USD" />
+                </div>
+                <div class="form-field">
+                  <label for="st-tax">Tax rate (0–1)</label>
+                  <input id="st-tax" type="number" min="0" max="1" step="0.001" placeholder="0.08 = 8%" />
+                </div>
+                <div class="form-field span2">
+                  <label for="st-address">Receipt address</label>
+                  <textarea id="st-address" rows="2" maxlength="300" placeholder="123 Main St, City…"></textarea>
+                </div>
+                <div class="form-field span2">
+                  <label for="st-footer">Receipt footer</label>
+                  <input id="st-footer" maxlength="200" placeholder="Thank you for your business." />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Save settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body">
+            <p class="muted">Data is stored in <strong>IndexedDB</strong> on this PC.
+            Use <strong>Export backup</strong> on the Products screen regularly.</p>
+          </div>
+        </div>
+
+        <!-- Login / users -->
+        <div class="card">
+          <div class="card-header" id="auth-settings-toggle">
+            <h3><svg class="icon"><use href="#ic-lock"/></svg> Login &amp; users</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="auth-settings-body">
+            <div id="auth-default-warning" class="settings-warning" hidden>
+              <svg class="icon"><use href="#ic-alert"/></svg>
+              <span>Default admin password is still active — change it below to secure this device.</span>
+            </div>
+            <p class="muted" style="margin-bottom:1rem">
+              Signed in as <strong id="auth-settings-user">admin</strong>
+              (<span id="auth-settings-role">admin</span>).
+            </p>
+
+            <h4 class="settings-section-title">Change my username</h4>
+            <form id="auth-username-form" class="auth-settings-block">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="au-new">New username</label>
+                  <input id="au-new" maxlength="64" required autocomplete="username" />
+                </div>
+                <div class="form-field">
+                  <label for="au-current">Current password</label>
+                  <input id="au-current" type="password" required maxlength="128" autocomplete="current-password" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Update username
+                </button>
+              </div>
+            </form>
+
+            <h4 class="settings-section-title">Change my password</h4>
+            <form id="auth-password-form" class="auth-settings-block">
+              <div class="form-grid">
+                <div class="form-field span2">
+                  <label for="ap-current">Current password</label>
+                  <input id="ap-current" type="password" required maxlength="128" autocomplete="current-password" />
+                </div>
+                <div class="form-field">
+                  <label for="ap-new">New password</label>
+                  <input id="ap-new" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+                </div>
+                <div class="form-field">
+                  <label for="ap-confirm">Confirm new password</label>
+                  <input id="ap-confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-check"/></svg> Update password
+                </button>
+              </div>
+            </form>
+
+            <div id="auth-users-admin-section" hidden>
+              <h4 class="settings-section-title">Shop users</h4>
+              <p class="muted mb-075">Add staff accounts or other admins. Each person signs in with their own username and password.</p>
+              <div id="auth-users-list" class="auth-users-list"></div>
+
+              <h4 class="settings-section-title" style="margin-top:1.25rem">Add user</h4>
+              <form id="auth-add-user-form" class="auth-settings-block">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="add-user-name">Username</label>
+                    <input id="add-user-name" maxlength="64" required autocomplete="off" />
+                  </div>
+                  <div class="form-field">
+                    <label for="add-user-role">Role</label>
+                    <select id="add-user-role">
+                      <option value="staff">Staff</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="add-user-pass">Password</label>
+                    <input id="add-user-pass" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+                  </div>
+                  <div class="form-field">
+                    <label for="add-user-confirm">Confirm password</label>
+                    <input id="add-user-confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">
+                    <svg class="icon"><use href="#ic-plus"/></svg> Add user
+                  </button>
+                </div>
+              </form>
+
+              <h4 class="settings-section-title" style="margin-top:1.25rem">Server connection</h4>
+              <p class="muted mb-075">This terminal is connected to: <strong id="server-conn-url">—</strong></p>
+              <button type="button" class="btn btn-ghost" id="btn-server-conn-change">Change server…</button>
+            </div>
+
+            <div class="form-actions" style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)">
+              <button type="button" class="btn btn-ghost" id="btn-lock-now">
+                <svg class="icon"><use href="#ic-lock"/></svg> Lock app now
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Payment integrations -->
+        <div class="card">
+          <div class="card-header" id="payments-settings-toggle">
+            <h3><svg class="icon"><use href="#ic-phone"/></svg> Payment integrations</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="payments-settings-body">
+            <div id="payments-admin-section" hidden>
+              <p class="muted mb-075">
+                Connect MTN Mobile Money and/or Airtel Money so checkout can request a
+                real payment approval from a customer's phone. Credentials are stored on
+                this device only — they are never included in exported backups.
+              </p>
+
+              <h4 class="settings-section-title">
+                MTN Mobile Money — <span id="pay-mtn-status" class="muted">Not configured</span>
+              </h4>
+              <form id="pay-mtn-form" class="auth-settings-block">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="pay-mtn-env">Environment</label>
+                    <select id="pay-mtn-env">
+                      <option value="sandbox">Sandbox</option>
+                      <option value="production">Production</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-mtn-subkey">Subscription key</label>
+                    <input id="pay-mtn-subkey" type="password" autocomplete="off" placeholder="Leave blank to keep current" />
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-mtn-user">API user</label>
+                    <input id="pay-mtn-user" type="password" autocomplete="off" placeholder="Leave blank to keep current" />
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-mtn-key">API key</label>
+                    <input id="pay-mtn-key" type="password" autocomplete="off" placeholder="Leave blank to keep current" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">
+                    <svg class="icon"><use href="#ic-check"/></svg> Save MTN settings
+                  </button>
+                </div>
+              </form>
+
+              <h4 class="settings-section-title" style="margin-top:1.25rem">
+                Airtel Money — <span id="pay-airtel-status" class="muted">Not configured</span>
+              </h4>
+              <form id="pay-airtel-form" class="auth-settings-block">
+                <div class="form-grid">
+                  <div class="form-field">
+                    <label for="pay-airtel-env">Environment</label>
+                    <select id="pay-airtel-env">
+                      <option value="sandbox">Sandbox</option>
+                      <option value="production">Production</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-airtel-clientid">Client ID</label>
+                    <input id="pay-airtel-clientid" type="password" autocomplete="off" placeholder="Leave blank to keep current" />
+                  </div>
+                  <div class="form-field">
+                    <label for="pay-airtel-secret">Client secret</label>
+                    <input id="pay-airtel-secret" type="password" autocomplete="off" placeholder="Leave blank to keep current" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">
+                    <svg class="icon"><use href="#ic-check"/></svg> Save Airtel settings
+                  </button>
+                </div>
+              </form>
+            </div>
+            <p id="payments-staff-note" class="muted" hidden>Only an admin can configure payment integrations.</p>
+          </div>
+        </div>
+
+        <!-- Business Logo -->
+        <div class="card">
+          <div class="card-header" id="logo-toggle">
+            <h3><svg class="icon"><use href="#ic-settings"/></svg> Business logo</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body collapsed" id="logo-body">
+            <p class="muted" style="margin-bottom:1rem">The logo appears at the top of every printed receipt.</p>
+            <div class="logo-preview-wrap">
+              <div class="logo-preview" id="logo-preview">
+                <span class="logo-placeholder">No logo uploaded</span>
+              </div>
+            </div>
+            <div class="form-actions" style="margin-top:1rem">
+              <label class="btn btn-primary" for="logo-file-input" style="cursor:pointer">
+                <svg class="icon"><use href="#ic-export"/></svg> Upload logo
+              </label>
+              <input id="logo-file-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none" />
+              <button type="button" class="btn btn-ghost" id="btn-logo-remove">Remove logo</button>
+            </div>
+            <p class="muted" style="margin-top:0.6rem;font-size:0.78rem">PNG, JPG, GIF or WEBP · Recommended max width: 300px</p>
+          </div>
+        </div>
+
+        <!-- Product Categories -->
+        <div class="card">
+          <div class="card-header" id="cat-mgmt-toggle">
+            <h3><svg class="icon"><use href="#ic-box"/></svg> Product categories</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body collapsed" id="cat-mgmt-body">
+            <div class="form-field" style="max-width:380px">
+              <label for="cat-new-name">Add category</label>
+              <div style="display:flex;gap:0.5rem">
+                <input id="cat-new-name" maxlength="80" placeholder="e.g. Tyres &amp; wheels" style="flex:1" />
+                <button type="button" class="btn btn-primary" id="btn-cat-add">
+                  <svg class="icon"><use href="#ic-plus"/></svg> Add
+                </button>
+              </div>
+            </div>
+            <div id="cat-list" style="margin-top:1rem"></div>
+          </div>
+        </div>
+
+        <!-- Expense Categories -->
+        <div class="card">
+          <div class="card-header" id="exp-cat-toggle">
+            <h3><svg class="icon"><use href="#ic-expense"/></svg> Expense categories</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body collapsed" id="exp-cat-body">
+            <div class="form-field" style="max-width:380px">
+              <label for="exp-cat-new">Add expense category</label>
+              <div style="display:flex;gap:0.5rem">
+                <input id="exp-cat-new" maxlength="80" placeholder="e.g. Marketing" style="flex:1" />
+                <button type="button" class="btn btn-primary" id="btn-exp-cat-add">
+                  <svg class="icon"><use href="#ic-plus"/></svg> Add
+                </button>
+              </div>
+            </div>
+            <div id="exp-cat-list" style="margin-top:1rem"></div>
+          </div>
+        </div>
+
+        <!-- Demo data (M4) -->
+        <div class="card">
+          <div class="card-header" id="demo-data-toggle">
+            <h3><svg class="icon"><use href="#ic-plus"/></svg> Demo data</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body collapsed" id="demo-data-body">
+            <p class="muted mb-075">
+              Adds a handful of sample products so you can try the register, reports and stock tools.
+              Nothing is deleted — existing products are untouched. Admin only.
+            </p>
+            <button type="button" class="btn btn-primary" id="btn-load-demo">
+              <svg class="icon"><use href="#ic-plus"/></svg> Load demo products
+            </button>
+          </div>
+        </div>
+
+        <!-- Auto-backup -->
+        <div class="card">
+          <div class="card-header" id="autobackup-toggle">
+            <h3><svg class="icon"><use href="#ic-export"/></svg> Auto-backup on startup</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body collapsed" id="autobackup-body">
+            <p class="muted mb-075">Saves a daily backup JSON file to a folder on this PC each time the app starts.</p>
+            <p style="font-size:0.875rem;margin-bottom:0.35rem">Folder: <strong id="autobackup-path">Not configured</strong></p>
+            <p class="muted" id="autobackup-status" style="font-size:0.78rem;margin-bottom:0.75rem"></p>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary" id="btn-autobackup-choose">
+                <svg class="icon"><use href="#ic-export"/></svg> Choose folder
+              </button>
+              <button type="button" class="btn btn-ghost" id="btn-autobackup-backup-now">
+                <svg class="icon"><use href="#ic-export"/></svg> Backup now
+              </button>
+              <button type="button" class="btn btn-ghost" id="btn-autobackup-clear">Disable</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Discount Rules -->
+        <div class="card">
+          <div class="card-header" id="discount-rules-toggle">
+            <h3><svg class="icon"><use href="#ic-adjust"/></svg> Discount rules</h3>
+            <svg class="icon chevron"><use href="#ic-chevron-down"/></svg>
+          </div>
+          <div class="card-body" id="discount-rules-card-body">
+            <form id="discount-rule-form">
+              <div class="form-grid">
+                <div class="form-field">
+                  <label for="dr-name">Rule name *</label>
+                  <input id="dr-name" required maxlength="80" placeholder="e.g. 10% off brakes" />
+                </div>
+                <div class="form-field">
+                  <label for="dr-type">Type</label>
+                  <select id="dr-type">
+                    <option value="pct">% off</option>
+                    <option value="fixed">Fixed off</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="dr-value">Value *</label>
+                  <input id="dr-value" type="number" min="0.01" step="0.01" required placeholder="10 = 10% or $10" />
+                </div>
+                <div class="form-field">
+                  <label for="dr-scope">Applies to</label>
+                  <select id="dr-scope">
+                    <option value="cart">Cart total</option>
+                    <option value="product">Specific product</option>
+                  </select>
+                </div>
+                <div class="form-field" id="dr-product-row" hidden>
+                  <label for="dr-product">Product</label>
+                  <select id="dr-product"><option value="">— any product —</option></select>
+                </div>
+                <div class="form-field" id="dr-minqty-row" hidden>
+                  <label for="dr-minqty">Min qty</label>
+                  <input id="dr-minqty" type="number" min="0" step="1" value="0" />
+                </div>
+                <div class="form-field" id="dr-minamount-row">
+                  <label for="dr-minamount">Min cart amount</label>
+                  <input id="dr-minamount" type="number" min="0" step="0.01" value="0" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                  <svg class="icon"><use href="#ic-plus"/></svg> Add rule
+                </button>
+              </div>
+            </form>
+            <div class="table-wrap" style="margin-top:1rem">
+              <table class="data-table">
+                <thead><tr>
+                  <th>Name</th><th>Value</th><th>Scope</th><th>Conditions</th><th>Status</th>
+                  <th class="col-actions"></th>
+                </tr></thead>
+                <tbody id="discount-rules-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Developer Support -->
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-phone"/></svg> Developer support</h3></div>
+          <div class="card-body">
+            <p class="muted" style="margin-bottom:0.75rem">Need help with Swift POS itself? Reach the developer directly:</p>
+            <ul class="support-contact-list">
+              <li><svg class="icon"><use href="#ic-phone"/></svg> <a href="tel:+256702069344">+256 702 069 344</a></li>
+              <li><svg class="icon"><use href="#ic-phone"/></svg> <a href="https://wa.me/256702069344">WhatsApp: +256 702 069 344</a></li>
+              <li><svg class="icon"><use href="#ic-mail"/></svg> <a href="mailto:kasozijovan133@gmail.com">kasozijovan133@gmail.com</a></li>
+              <li><svg class="icon"><use href="#ic-mail"/></svg> <a href="mailto:jovanjovaich@gmail.com">jovanjovaich@gmail.com</a></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-developer" class="panel" aria-label="Developer">
+        <div class="page-header">
+          <div class="page-header-left">
+            <div class="page-icon"><svg class="icon icon-lg"><use href="#ic-tool"/></svg></div>
+            <div><h2>Developer</h2><p>Diagnostics, remote support &amp; system controls</p></div>
+          </div>
+          <button type="button" class="btn btn-sm" id="dev-refresh-btn">
+            <svg class="icon"><use href="#ic-refresh"/></svg> Refresh
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-tool"/></svg> Diagnostics</h3></div>
+          <div class="card-body">
+            <div class="stats-row" id="dev-diagnostics-stats"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-trophy"/></svg> Sales overview</h3></div>
+          <div class="card-body">
+            <div class="stats-row" id="dev-sales-stats"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-alert"/></svg> Recent errors</h3></div>
+          <div class="card-body">
+            <div id="dev-error-log"><p class="muted m-0">Loading…</p></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-settings"/></svg> System controls</h3></div>
+          <div class="card-body">
+            <div class="form-actions">
+              <button type="button" class="btn" id="dev-download-backup-btn">
+                <svg class="icon"><use href="#ic-export"/></svg> Download backup
+              </button>
+              <button type="button" class="btn btn-danger" id="dev-restart-btn">
+                <svg class="icon"><use href="#ic-alert"/></svg> Restart server
+              </button>
+            </div>
+            <p class="muted" style="margin-top:0.5rem">Restarting briefly disconnects every till — the server comes back on its own within a few seconds.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3><svg class="icon"><use href="#ic-user"/></svg> User support</h3></div>
+          <div class="card-body">
+            <p class="muted" style="margin-bottom:0.75rem">Reset a forgotten password — the account must set a new one on next sign-in.</p>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Username</th><th>Role</th><th class="col-actions"></th></tr></thead>
+                <tbody id="dev-users-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<div id="toast-container" aria-live="polite"></div>
+<div id="print-root" hidden></div>
+
+<!-- Receipt modal -->
+<div id="receipt-modal" class="receipt-modal-overlay" hidden>
+  <div class="receipt-modal-box">
+    <div class="receipt-modal-actions no-print">
+      <button class="btn btn-primary" id="receipt-btn-print">
+        <svg class="icon"><use href="#ic-printer"/></svg> Print
+      </button>
+      <button class="btn btn-ghost" id="receipt-btn-close">Close</button>
+    </div>
+    <div id="receipt-content" class="receipt-paper"></div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

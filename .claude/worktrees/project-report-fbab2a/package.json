@@ -1,0 +1,60 @@
+{
+  "name": "vast-pos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline Vast POS — spare parts sales, stock, and reports",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64",
+    "test": "vitest run",
+    "lint": "eslint js/"
+  },
+  "build": {
+    "appId": "com.local.vastpos",
+    "productName": "Vast POS",
+    "files": [
+      "main.cjs",
+      "preload.js",
+      "index.html",
+      "css/**",
+      "js/**",
+      "node_modules/dexie/dist/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3",
+    "eslint": "^10.9.0",
+    "fake-indexeddb": "^6.2.5",
+    "globals": "^17.11.0",
+    "vitest": "^4.1.11"
+  },
+  "dependencies": {
+    "dexie": "4.0.10"
+  }
+}
